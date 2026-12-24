@@ -5,7 +5,6 @@ import {
 } from '../jsdocUtils.js';
 import computedPropertyParser from '../utils/computedPropertyParser.js';
 import {
-  traverse,
   tryParse as tryParseType,
 } from '@es-joy/jsdoccomment';
 
@@ -55,16 +54,6 @@ const canSkip = (utils, settings) => {
     utils.isConstructor() ||
     utils.classHasTag('interface') ||
     settings.mode === 'closure' && utils.classHasTag('record');
-};
-
-/**
- * @param {import('jsdoc-type-pratt-parser').RootResult} parsedType
- * @returns {import('jsdoc-type-pratt-parser').RootResult}
- */
-const getReturnTypeLevelNode = (parsedType) => {
-  return parsedType.type === 'JsdocTypeParenthesis' ?
-    parsedType.element :
-    parsedType;
 };
 
 /**
@@ -160,47 +149,44 @@ export default iterateJsdoc(({
       return false;
     }
 
-    const returnTypeLevelNode = getReturnTypeLevelNode(parsedType);
-    let returnIsUndefined = false;
-    traverse(returnTypeLevelNode, (nde, parentNode) => {
-      const isReturnLevelNode = !parentNode ||
-        returnTypeLevelNode.type === 'JsdocTypeUnion' && parentNode === returnTypeLevelNode;
-      if (!isReturnLevelNode) {
-        return;
+    // Visit union members through parentheses, without descending into types
+    // like Array<undefined>, which do not themselves allow an undefined value.
+    const returnTypes = [
+      parsedType,
+    ];
+    for (const part of returnTypes) {
+      if (part.type === 'JsdocTypeParenthesis') {
+        returnTypes.push(part.element);
+        continue;
       }
 
-      const {
-        type: nodeType,
-      } = /** @type {import('jsdoc-type-pratt-parser').RootResult} */ (nde);
-
-      if (nodeType === 'JsdocTypeUndefined') {
-        returnIsUndefined = true;
-        return;
+      if (part.type === 'JsdocTypeUnion') {
+        returnTypes.push(...part.elements);
+        continue;
       }
 
-      if (nodeType !== 'JsdocTypeName') {
-        return;
+      if (part.type === 'JsdocTypeUndefined') {
+        return true;
       }
 
-      const {
-        value,
-      } = /** @type {import('jsdoc-type-pratt-parser').NameResult} */ (nde);
+      if (part.type !== 'JsdocTypeName') {
+        continue;
+      }
 
-      if (value === 'void') {
-        returnIsUndefined = true;
-        return;
+      if (part.value === 'void') {
+        return true;
       }
 
       const referencedTypedef = typedefs.find((typedefTag) => {
-        return typedefTag.name === value;
+        return typedefTag.name === part.value;
       });
 
       if (referencedTypedef && utils.mayBeUndefinedTypeTag(referencedTypedef)) {
-        returnIsUndefined = true;
+        return true;
       }
-    });
+    }
 
-    return returnIsUndefined;
+    return false;
   };
 
   if (returnNever && utils.hasValueOrExecutorHasNonEmptyResolveValue(false)) {
