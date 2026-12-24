@@ -1,0 +1,27 @@
+name: Returns check fork CI
+on:
+  push:
+    branches:
+      - ci/returns-check-parenthesized-unions
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.16.1
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.15.0'
+      - run: pnpm install --frozen-lockfile
+        env:
+          HUSKY: '0'
+      - run: pnpm build
+      - run: pnpm test
+      - run: pnpm lint
+      - run: pnpm create-docs
+      - run: git diff --exit-code
